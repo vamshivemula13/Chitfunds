@@ -1,0 +1,6 @@
+{
+  "name": "ChitConnect",
+  "description": "Multi-organizer chit fund management SaaS platform for Telangana, India with strict tenant isolation, cash and online payment tracking, double-entry accounting, draws, payouts, and compliance workflows.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
