@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Building2, UserCheck, ShieldCheck } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { apiRequest } from '../lib/api.ts';
 import type { AuthSession } from '../types.ts';
 
@@ -34,14 +34,52 @@ export function AuthScreen({
 
   // Admin specific
   const [organizationName, setOrganizationName] = useState('');
+  const [legalName, setLegalName] = useState('');
   const [district, setDistrict] = useState('Hyderabad');
+  const [address, setAddress] = useState('');
+  const [pincode, setPincode] = useState('500001');
   const [foremanRegNo, setForemanRegNo] = useState('');
+  const [gstin, setGstin] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [bankAccountNumber, setBankAccountNumber] = useState('');
+  const [ifscCode, setIfscCode] = useState('');
 
   // Customer specific
   const [selectedTenantId, setSelectedTenantId] = useState('');
   const [occupation, setOccupation] = useState('');
   const [resetToken, setResetToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [pendingNotice, setPendingNotice] = useState<string | null>(null);
+
+  // Mandatory Customer KYC & Photograph uploads
+  const [photoFileName, setPhotoFileName] = useState('');
+  const [photoDataUrl, setPhotoDataUrl] = useState('');
+  const [identityDocType, setIdentityDocType] = useState<'AADHAAR' | 'PAN'>('AADHAAR');
+  const [documentNumber, setDocumentNumber] = useState('');
+  const [aadhaarFrontName, setAadhaarFrontName] = useState('');
+  const [aadhaarFrontUrl, setAadhaarFrontUrl] = useState('');
+  const [aadhaarBackName, setAadhaarBackName] = useState('');
+  const [aadhaarBackUrl, setAadhaarBackUrl] = useState('');
+  const [panName, setPanName] = useState('');
+  const [panUrl, setPanUrl] = useState('');
+
+  function readFileAsDataUrl(
+    file: File | undefined,
+    onDone: (name: string, dataUrl: string) => void,
+  ) {
+    if (!file) return;
+    if (file.size > 1_500_000) {
+      setError('Each uploaded image/document must be 1.5 MB or smaller.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onDone(file.name, reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
 
   useEffect(() => {
     apiRequest<PublicOrg[]>('/public/organizations')
@@ -58,9 +96,10 @@ export function AuthScreen({
     setBusy(true);
     try {
       if (mode === 'login') {
+        setPendingNotice(null);
         const session = await apiRequest<AuthSession>('/auth/login', {
           method: 'POST',
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ identifier: email, password }),
         });
         onAuthenticated(session);
         onToast('success', `Welcome back, ${session.user.fullName}.`);
@@ -73,28 +112,57 @@ export function AuthScreen({
             phone,
             password,
             organizationName,
+            legalName: legalName || organizationName,
+            foremanRegistrationNo: foremanRegNo,
+            gstin: gstin || undefined,
+            address,
             city,
             district,
-            foremanRegistrationNo: foremanRegNo || undefined,
+            pincode,
+            bankName,
+            bankAccountNumber,
+            ifscCode,
           }),
         });
         onAuthenticated(session);
         onToast('success', `Workspace created for ${organizationName}.`);
       } else if (mode === 'register_customer') {
-        const session = await apiRequest<AuthSession>('/auth/register-customer', {
+        if (!photoDataUrl) {
+          throw new Error('A valid photograph is mandatory.');
+        }
+        if (identityDocType === 'AADHAAR' && (!aadhaarFrontUrl || !aadhaarBackUrl)) {
+          throw new Error('Both front and back sides of your Aadhaar card are mandatory.');
+        }
+        if (identityDocType === 'PAN' && !panUrl) {
+          throw new Error('A valid PAN card document upload is mandatory.');
+        }
+        const res = await apiRequest<{ pendingApproval?: boolean; message?: string }>('/auth/register-customer', {
           method: 'POST',
           body: JSON.stringify({
             fullName,
-            email,
+            email: email.trim() || undefined,
             phone,
             password,
             tenantId: selectedTenantId,
             city,
             occupation: occupation || 'Subscriber',
+            photoDataUrl,
+            photoFileName,
+            identityDocType,
+            documentNumber,
+            aadhaarFrontDataUrl: aadhaarFrontUrl || undefined,
+            aadhaarFrontFileName: aadhaarFrontName || undefined,
+            aadhaarBackDataUrl: aadhaarBackUrl || undefined,
+            aadhaarBackFileName: aadhaarBackName || undefined,
+            panDataUrl: panUrl || undefined,
+            panFileName: panName || undefined,
           }),
         });
-        onAuthenticated(session);
-        onToast('success', 'Customer account created.');
+        const msg = res?.message || 'Registration submitted! Your account is awaiting admin approval.';
+        setPendingNotice(msg);
+        onToast('info', msg);
+        setPassword('');
+        setMode('login');
       } else if (mode === 'forgot') {
         const res = await apiRequest<{ resetToken?: string }>('/auth/forgot-password', {
           method: 'POST',
@@ -120,25 +188,6 @@ export function AuthScreen({
       }
     } catch (err: any) {
       setError(err.message || 'Authentication failed.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function quickDemoSignIn(demoEmail: string, demoPassword: string) {
-    setEmail(demoEmail);
-    setPassword(demoPassword);
-    setError(null);
-    setBusy(true);
-    try {
-      const session = await apiRequest<AuthSession>('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email: demoEmail, password: demoPassword }),
-      });
-      onAuthenticated(session);
-      onToast('success', `Signed in as ${session.user.fullName}.`);
-    } catch (err: any) {
-      setError(err.message || 'Unable to sign in.');
     } finally {
       setBusy(false);
     }
@@ -267,20 +316,69 @@ export function AuthScreen({
 
             {mode === 'register_admin' && (
               <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Organization Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={organizationName}
+                      onChange={(e) => setOrganizationName(e.target.value)}
+                      placeholder="e.g., Deccan Heritage Chits"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-700/20 focus:border-brand-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Legal Entity Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={legalName}
+                      onChange={(e) => setLegalName(e.target.value)}
+                      placeholder="e.g., Deccan Heritage Pvt Ltd"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-700/20 focus:border-brand-700"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Foreman Registration No. *</label>
+                    <input
+                      type="text"
+                      required
+                      minLength={4}
+                      value={foremanRegNo}
+                      onChange={(e) => setForemanRegNo(e.target.value)}
+                      placeholder="TG-HYD-CF-2026-001"
+                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-700/20 focus:border-brand-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">GSTIN (Optional)</label>
+                    <input
+                      type="text"
+                      value={gstin}
+                      onChange={(e) => setGstin(e.target.value.toUpperCase())}
+                      placeholder="36AABCD1234E1Z5"
+                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-700/20 focus:border-brand-700"
+                    />
+                  </div>
+                </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Organization Name</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Registered Office Address *</label>
                   <input
                     type="text"
                     required
-                    value={organizationName}
-                    onChange={(e) => setOrganizationName(e.target.value)}
-                    placeholder="e.g., Deccan Heritage Chit Funds"
+                    minLength={5}
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="Plot / Road / Locality"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-700/20 focus:border-brand-700"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-3 gap-2.5">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">City</label>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">City *</label>
                     <input
                       type="text"
                       required
@@ -290,7 +388,7 @@ export function AuthScreen({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">District</label>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">District *</label>
                     <input
                       type="text"
                       required
@@ -299,18 +397,54 @@ export function AuthScreen({
                       className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-700/20 focus:border-brand-700"
                     />
                   </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Pincode *</label>
+                    <input
+                      type="text"
+                      required
+                      pattern="[1-9][0-9]{5}"
+                      value={pincode}
+                      onChange={(e) => setPincode(e.target.value)}
+                      placeholder="500001"
+                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-700/20 focus:border-brand-700"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Foreman Registration No. (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={foremanRegNo}
-                    onChange={(e) => setForemanRegNo(e.target.value)}
-                    placeholder="TG-HYD-CF-2026-..."
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-700/20 focus:border-brand-700"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Bank Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                      placeholder="SBI / HDFC"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-700/20 focus:border-brand-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Account No. *</label>
+                    <input
+                      type="text"
+                      required
+                      pattern="\d{9,18}"
+                      value={bankAccountNumber}
+                      onChange={(e) => setBankAccountNumber(e.target.value)}
+                      placeholder="9-18 digits"
+                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-700/20 focus:border-brand-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">IFSC Code *</label>
+                    <input
+                      type="text"
+                      required
+                      value={ifscCode}
+                      onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
+                      placeholder="SBIN0001234"
+                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-700/20 focus:border-brand-700"
+                    />
+                  </div>
                 </div>
               </>
             )}
@@ -357,18 +491,117 @@ export function AuthScreen({
               </>
             )}
 
-            {mode !== 'reset' && (
+          {pendingNotice && (
+            <div className="mb-4 px-3.5 py-2.5 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md">
+              {pendingNotice}
+            </div>
+          )}
+
+          {mode !== 'reset' && mode !== 'register_customer' && (
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Email Address</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  {mode === 'login' ? 'Phone Number or Email' : 'Email Address'}
+                </label>
                 <input
-                  type="email"
+                  type={mode === 'login' ? 'text' : 'email'}
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@organization.in"
+                  placeholder={mode === 'login' ? '9876543210 or name@organization.in' : 'name@organization.in'}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-700/20 focus:border-brand-700"
                 />
               </div>
+            )}
+
+            {mode === 'register_customer' && (
+              <>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Email Address (Optional)</label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.in"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-700/20 focus:border-brand-700"
+                  />
+                </div>
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-md space-y-3">
+                  <p className="text-xs font-semibold text-slate-800">Mandatory Identity &amp; Photograph Verification</p>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Valid Photograph (PNG/JPEG/WEBP) *
+                    </label>
+                    <input
+                      type="file"
+                      required
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(e) => readFileAsDataUrl(e.target.files?.[0], (n, d) => { setPhotoFileName(n); setPhotoDataUrl(d); })}
+                      className="w-full text-xs text-slate-600 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-medium file:bg-white file:text-slate-700"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">Indian Proof Type *</label>
+                      <select
+                        value={identityDocType}
+                        onChange={(e) => setIdentityDocType(e.target.value as 'AADHAAR' | 'PAN')}
+                        className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                      >
+                        <option value="AADHAAR">Aadhaar Card (Both Sides)</option>
+                        <option value="PAN">PAN Card</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        {identityDocType === 'AADHAAR' ? '12-Digit Aadhaar No *' : 'PAN Number *'}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={documentNumber}
+                        onChange={(e) => setDocumentNumber(e.target.value)}
+                        placeholder={identityDocType === 'AADHAAR' ? '123456789012' : 'ABCDE1234F'}
+                        className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md"
+                      />
+                    </div>
+                  </div>
+                  {identityDocType === 'AADHAAR' ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">Aadhaar Front Side *</label>
+                        <input
+                          type="file"
+                          required
+                          accept="image/png,image/jpeg,image/webp,application/pdf"
+                          onChange={(e) => readFileAsDataUrl(e.target.files?.[0], (n, d) => { setAadhaarFrontName(n); setAadhaarFrontUrl(d); })}
+                          className="w-full text-xs text-slate-600"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">Aadhaar Back Side *</label>
+                        <input
+                          type="file"
+                          required
+                          accept="image/png,image/jpeg,image/webp,application/pdf"
+                          onChange={(e) => readFileAsDataUrl(e.target.files?.[0], (n, d) => { setAadhaarBackName(n); setAadhaarBackUrl(d); })}
+                          className="w-full text-xs text-slate-600"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">PAN Card Document *</label>
+                      <input
+                        type="file"
+                        required
+                        accept="image/png,image/jpeg,image/webp,application/pdf"
+                        onChange={(e) => readFileAsDataUrl(e.target.files?.[0], (n, d) => { setPanName(n); setPanUrl(d); })}
+                        className="w-full text-xs text-slate-600"
+                      />
+                    </div>
+                  )}
+                </div>
+              </>
             )}
 
             {(mode === 'register_admin' || mode === 'register_customer') && (
@@ -465,70 +698,6 @@ export function AuthScreen({
               </button>
             )}
           </form>
-
-          {/* Sandbox Demo Workspaces for immediate evaluation of tenant isolation */}
-          {mode === 'login' && (
-            <div className="mt-6 space-y-2.5">
-              <p className="text-xs font-medium text-slate-500">
-                Explore seeded sandbox workspaces (multi-tenant isolation check)
-              </p>
-              <div className="grid grid-cols-1 gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => quickDemoSignIn('admin@lakshmichits.in', 'ChitAdmin@2026')}
-                  className="flex items-center justify-between px-3.5 py-2.5 bg-white border border-slate-200 rounded-md hover:border-brand-700 text-left transition-colors"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Building2 className="w-4 h-4 text-brand-800 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-900 truncate">
-                        Admin A · Sri Lakshmi Narasimha Chits
-                      </p>
-                      <p className="text-[11px] text-slate-500 truncate">Hyderabad · admin@lakshmichits.in</p>
-                    </div>
-                  </div>
-                  <span className="text-[11px] font-medium text-brand-800 shrink-0 ml-2">Open</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => quickDemoSignIn('admin@kakatiyachits.in', 'ChitAdmin@2026')}
-                  className="flex items-center justify-between px-3.5 py-2.5 bg-white border border-slate-200 rounded-md hover:border-brand-700 text-left transition-colors"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <ShieldCheck className="w-4 h-4 text-slate-700 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-900 truncate">
-                        Admin B · Kakatiya Heritage Chits
-                      </p>
-                      <p className="text-[11px] text-slate-500 truncate">Warangal (isolated) · admin@kakatiyachits.in</p>
-                    </div>
-                  </div>
-                  <span className="text-[11px] font-medium text-slate-700 shrink-0 ml-2">Open</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => quickDemoSignIn('priya.reddy@example.in', 'ChitCust@2026')}
-                  className="flex items-center justify-between px-3.5 py-2.5 bg-white border border-slate-200 rounded-md hover:border-brand-700 text-left transition-colors"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <UserCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-900 truncate">
-                        Customer · Priya Reddy Nallamala
-                      </p>
-                      <p className="text-[11px] text-slate-500 truncate">Multi-org member · priya.reddy@example.in</p>
-                    </div>
-                  </div>
-                  <span className="text-[11px] font-medium text-emerald-700 shrink-0 ml-2">Open</span>
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>

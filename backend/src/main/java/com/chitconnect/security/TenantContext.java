@@ -1,24 +1,34 @@
 package com.chitconnect.security;
 
+import java.util.List;
+
 /**
  * Server-derived TenantContext holder.
  * Populated exclusively from authenticated JWT claims verified against tenant_users membership.
- * Never populated from unverified frontend parameters.
  */
 public final class TenantContext {
-    private static final ThreadLocal<Long> CURRENT_TENANT = new ThreadLocal<>();
+    public record AuthSessionContext(
+        String userId,
+        String email,
+        String fullName,
+        String role,
+        String activeTenantId,
+        List<String> accessibleTenantIds
+    ) {}
+
+    private static final ThreadLocal<AuthSessionContext> CURRENT = new ThreadLocal<>();
 
     private TenantContext() {}
 
-    public static void setTenantId(Long tenantId) {
-        CURRENT_TENANT.set(tenantId);
+    public static void set(AuthSessionContext ctx) {
+        CURRENT.set(ctx);
     }
 
-    public static Long getTenantId() {
-        return CURRENT_TENANT.get();
+    public static AuthSessionContext get() {
+        return CURRENT.get();
     }
 
     public static void clear() {
-        CURRENT_TENANT.remove();
+        CURRENT.remove();
     }
 }

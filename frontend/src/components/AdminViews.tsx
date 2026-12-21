@@ -79,6 +79,7 @@ export function AdminWorkspace({
   const [orgSettings, setOrgSettings] = useState<any>(null);
   const [products, setProducts] = useState<any[]>([]);
   const [fundRequests, setFundRequests] = useState<any[]>([]);
+  const [pendingRegistrations, setPendingRegistrations] = useState<any[]>([]);
 
   // Filters
   const [customerQuery, setCustomerQuery] = useState('');
@@ -185,7 +186,7 @@ export function AdminWorkspace({
   async function refreshAll() {
     setLoading(true);
     try {
-      const [dash, custs, kycs, grps, insts, pays, recs, drws, pyos, acct, cmp, sub, aud, orgData, prods, freqs] =
+      const [dash, custs, kycs, grps, insts, pays, recs, drws, pyos, acct, cmp, sub, aud, orgData, prods, freqs, regs] =
         await Promise.all([
           apiRequest('/dashboard/admin'),
           apiRequest<any[]>('/customers'),
@@ -203,6 +204,7 @@ export function AdminWorkspace({
           apiRequest('/organizations/current'),
           apiRequest<any[]>('/chit-products'),
           apiRequest<any[]>('/fund-requests'),
+          apiRequest<any[]>('/customers/registrations'),
         ]);
       setDashboard(dash);
       setCustomers(custs);
@@ -220,6 +222,7 @@ export function AdminWorkspace({
       setOrgSettings(orgData);
       setProducts(prods);
       setFundRequests(freqs);
+      setPendingRegistrations(regs);
       if (orgData?.organization) {
         setOrgForm({
           name: orgData.organization.name,
@@ -517,6 +520,19 @@ export function AdminWorkspace({
     }
   }
 
+  async function handleReviewRegistration(id: string, status: 'APPROVED' | 'REJECTED') {
+    try {
+      await apiRequest(`/customers/${id}/approval`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      onToast('success', `Customer registration ${status.toLowerCase()}.`);
+      await refreshAll();
+    } catch (err: any) {
+      onToast('error', err.message);
+    }
+  }
+
   async function handleChangePassword(e: React.FormEvent) {
     e.preventDefault();
     try {
@@ -805,6 +821,86 @@ export function AdminWorkspace({
               </button>
             }
           />
+          {pendingRegistrations.length > 0 && (
+            <div className="bg-white border border-amber-200 rounded-lg overflow-hidden">
+              <div className="px-4 py-3 bg-amber-50 border-b border-amber-200 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-semibold text-amber-900 font-display">
+                    Pending &amp; Rejected Account Registrations ({pendingRegistrations.length})
+                  </h3>
+                  <p className="text-xs text-amber-800">
+                    Inspect uploaded photograph and Aadhaar (front &amp; back) or PAN before approving access.
+                  </p>
+                </div>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {pendingRegistrations.map((reg) => (
+                  <div key={reg.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      {reg.photoDataUrl ? (
+                        <img
+                          src={reg.photoDataUrl}
+                          alt={reg.fullName}
+                          className="w-12 h-12 rounded-md object-cover border border-slate-200 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-md bg-slate-100 border border-slate-200 shrink-0" />
+                      )}
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-semibold text-slate-900">{reg.fullName}</p>
+                          <StatusText status={reg.approvalStatus} />
+                        </div>
+                        <p className="text-xs font-mono text-slate-600 mt-0.5">
+                          {reg.phone} · {reg.city} · PAN: {reg.panMasked} · Aadhaar: {reg.aadhaarMasked}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {(reg.kycDocuments || []).map((doc: any) => (
+                            <button
+                              key={doc.id}
+                              type="button"
+                              onClick={() => doc.hasFile && handlePreviewKyc(doc.id)}
+                              className="px-2 py-0.5 text-[11px] font-medium text-brand-800 bg-brand-50 border border-brand-800/20 rounded hover:bg-brand-100"
+                            >
+                              View {doc.docType.replace('_', ' ')}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {reg.approvalStatus === 'PENDING' ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleReviewRegistration(reg.id, 'APPROVED')}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800"
+                          >
+                            <Check className="w-3.5 h-3.5" /> Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleReviewRegistration(reg.id, 'REJECTED')}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-red-700 border border-red-200 rounded-md hover:bg-red-50"
+                          >
+                            <X className="w-3.5 h-3.5" /> Reject
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleReviewRegistration(reg.id, 'APPROVED')}
+                          className="px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50"
+                        >
+                          Re-Approve
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="relative max-w-sm">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input

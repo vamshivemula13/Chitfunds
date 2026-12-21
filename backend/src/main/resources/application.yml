@@ -1,24 +1,14 @@
 spring:
   application:
     name: chitconnect-backend
-  datasource:
-    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:chitconnect}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-    username: ${DB_USERNAME:chitconnect_user}
-    password: ${DB_PASSWORD}
-  jpa:
-    hibernate:
-      ddl-auto: validate
-    properties:
-      hibernate:
-        jdbc.time_zone: UTC
-        format_sql: true
-    open-in-view: false
-  flyway:
-    enabled: true
-    locations: classpath:db/migration
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
+      - org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration
 
 server:
-  port: 8080
+  port: ${PORT:8080}
 
 management:
   endpoints:
@@ -31,8 +21,12 @@ springdoc:
     path: /swagger-ui.html
 
 chitconnect:
+  data-dir: ${CHITCONNECT_DATA_DIR:../database}
+  supabase:
+    url: ${SUPABASE_URL:}
+    key: ${SUPABASE_SERVICE_ROLE_KEY:${SUPABASE_PUBLISHABLE_KEY:}}
   jwt:
-    secret: ${JWT_SECRET}
+    secret: ${JWT_SECRET:}
     access-ttl-seconds: ${JWT_ACCESS_TTL_SECONDS:3600}
     refresh-ttl-seconds: ${JWT_REFRESH_TTL_SECONDS:604800}
   payments:
