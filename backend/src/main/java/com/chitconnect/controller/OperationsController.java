@@ -6,6 +6,7 @@ import com.chitconnect.model.DomainModels.*;
 import com.chitconnect.security.CryptoService;
 import com.chitconnect.security.TenantContext;
 import com.chitconnect.service.AccountingService;
+import com.chitconnect.service.NotificationDeliveryService;
 import com.chitconnect.service.StateStoreService;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -19,11 +20,13 @@ public class OperationsController {
     private final StateStoreService store;
     private final CryptoService crypto;
     private final AccountingService accounting;
+    private final NotificationDeliveryService notifier;
 
-    public OperationsController(StateStoreService store, CryptoService crypto, AccountingService accounting) {
+    public OperationsController(StateStoreService store, CryptoService crypto, AccountingService accounting, NotificationDeliveryService notifier) {
         this.store = store;
         this.crypto = crypto;
         this.accounting = accounting;
+        this.notifier = notifier;
     }
 
     @GetMapping("/draws")
@@ -371,21 +374,25 @@ public class OperationsController {
         String tid = ctx.activeTenantId();
         DatabaseState db = store.getDb();
         Set<String> users = new HashSet<>();
+        String adapter = "DEV_LOGGING_ADAPTER";
         for (MemberInstallment i : db.memberInstallments) {
             if (tid.equals(i.tenantId) && ("OVERDUE".equals(i.status) || "DUE".equals(i.status)) && users.add(i.userId)) {
+                User usr = db.users.stream().filter(u -> i.userId.equals(u.id)).findFirst().orElse(null);
+                String msg = "Friendly reminder: Installment #" + i.monthNumber + " due.";
+                adapter = notifier.dispatchReminder(usr != null ? usr.phone : "", msg);
                 NotificationItem n = new NotificationItem();
                 n.id = crypto.generateId("ntf");
                 n.tenantId = tid;
                 n.userId = i.userId;
                 n.channel = "SMS_LOG";
                 n.title = "Payment Reminder";
-                n.message = "Friendly reminder: Installment #" + i.monthNumber + " due.";
+                n.message = msg;
                 n.createdAt = Instant.now().toString();
                 db.notifications.add(0, n);
             }
         }
         store.saveDb(db);
-        return ok(Map.of("sentCount", users.size(), "adapter", "DEV_LOGGING_ADAPTER"));
+        return ok(Map.of("sentCount", users.size(), "adapter", adapter));
     }
 
     @GetMapping("/subscriptions")
